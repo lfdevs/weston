@@ -1,0 +1,39 @@
+From 084fdc906dcb4df3f875d8019b2cdb312bd1c374 Mon Sep 17 00:00:00 2001
+From: Anland Wayland Track <anland-wayland@local>
+Date: Wed, 23 Dec 2026 23:39:43 +0700
+Subject: [PATCH 1/2] gl-renderer: accumulate output damage into the explicitly
+ passed renderbuffer
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+gl_renderer_repaint_output() only accumulated output_damage into
+renderbuffers linked on go->renderbuffer_list.  Anland passes its imported
+dmabuf renderbuffer directly and gl_renderer_resize_output() removes every
+renderbuffer from that list, so rb->base.damage stayed empty, draw_paint_node()
+clipped visible ∩ damage to nothing and the compositor emitted zero draws
+(black output, no GL errors).  Union output_damage into the selected
+renderbuffer as well.
+---
+ libweston/renderer-gl/gl-renderer.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/libweston/renderer-gl/gl-renderer.c b/libweston/renderer-gl/gl-renderer.c
+index 8064b41..10284c5 100644
+--- a/libweston/renderer-gl/gl-renderer.c
++++ b/libweston/renderer-gl/gl-renderer.c
+@@ -2294,6 +2294,14 @@ gl_renderer_repaint_output(struct weston_output *output,
+ 	else
+ 		rb = output_get_dummy_renderbuffer(output);
+ 
++	/* Accumulate the output damage into the renderbuffer explicitly passed by
++	 * the backend.  Backends such as Anland pass imported dmabuf
++	 * renderbuffers here and those may not be on go->renderbuffer_list
++	 * (gl_renderer_resize_output() removes every renderbuffer from the list),
++	 * so the loop above can leave rb->base.damage empty and draw_paint_node()
++	 * then clips visible ∩ damage to nothing, issuing no GL draws at all. */
++	pixman_region32_union(&rb->base.damage, &rb->base.damage, output_damage);
++
+ 	/* Clear the used_in_output_repaint flag, so that we can properly track
+ 	 * which surfaces were used in this output repaint. */
+ 	wl_list_for_each_reverse(pnode, &output->paint_node_z_order_list,
