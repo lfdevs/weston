@@ -1,0 +1,39 @@
+From d1c86289afbe9b900672323eddabeec54b7fb5e5 Mon Sep 17 00:00:00 2001
+From: Anland Wayland Track <anland-wayland@local>
+Date: Wed, 23 Dec 2026 23:39:43 +0700
+Subject: [PATCH 2/2] backend-anland: skip renderer resize on refresh-only mode
+ change
+
+anland_output_switch_mode() called weston_renderer_resize_output() for every
+mode change.  The consumer reports its refresh rate right after the dmabuf
+import, so gl_renderer_resize_output() -> gl_renderer_remove_renderbuffers()
+detached the just-imported dmabuf renderbuffers from go->renderbuffer_list.
+Only call resize when width/height actually change; refresh-only changes just
+call weston_output_set_single_mode().
+---
+ libweston/backend-anland/anland.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/libweston/backend-anland/anland.c b/libweston/backend-anland/anland.c
+index 366de76..9939b7d 100644
+--- a/libweston/backend-anland/anland.c
++++ b/libweston/backend-anland/anland.c
+@@ -876,6 +876,18 @@ anland_output_switch_mode(struct weston_output *base,
+ 		.height = target_mode->height,
+ 	};
+ 
++	/* gl_renderer_resize_output() removes all renderbuffers from
++	 * go->renderbuffer_list.  The consumer sends its refresh rate right
++	 * after the dmabufs are imported, which triggers a mode change with an
++	 * unchanged size; resizing here would silently detach the freshly
++	 * imported dmabuf renderbuffers (no damage would ever reach them).
++	 * Only resize when the size actually changes. */
++	if (base->width == target_mode->width &&
++	    base->height == target_mode->height) {
++		weston_output_set_single_mode(base, target_mode);
++		return 0;
++	}
++
+ 	weston_output_set_single_mode(base, target_mode);
+ 	weston_renderer_resize_output(base, &fb_size, NULL);
+ 
